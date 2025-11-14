@@ -1,0 +1,39 @@
+============================================================
+CREDIT SCORE CLASSIFICATION - DETAILED REPORT
+============================================================
+
+              precision    recall  f1-score   support
+
+        Good     0.5168    0.7978    0.6273      3289
+        Poor     0.6890    0.7733    0.7287      5355
+    Standard     0.8319    0.6253    0.7139      9836
+
+    accuracy                         0.6989     18480
+   macro avg     0.6792    0.7321    0.6900     18480
+weighted avg     0.7344    0.6989    0.7028     18480
+
+
+Confusion Matrix:
+------------------------------------------------------------
+               Pred_Good  Pred_Poor  Pred_Standard
+True_Good           2624         90            575
+True_Poor            546       4141            668
+True_Standard       1907       1779           6150
+
+Per-Class Analysis:
+------------------------------------------------------------
+
+Good:
+  True Positives: 2624
+  False Positives: 2453
+  False Negatives: 665
+
+Poor:
+  True Positives: 4141
+  False Positives: 1869
+  False Negatives: 1214
+
+Standard:
+  True Positives: 6150
+  False Positives: 1243
+  False Negatives: 3686
