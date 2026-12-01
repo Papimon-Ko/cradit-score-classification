@@ -161,7 +161,7 @@ class ModelTrainer:
     def load_model_bundle(filename="models/best_model.joblib"):
         return joblib.load(filename)
 
-    def train_all(self, X_train, y_train, X_test, y_test, use_smote=True):
+    def train_all(self, X_train, y_train, X_test, y_test, use_smote=False):
         self.use_smote = use_smote
         self.train_logistic_regression(X_train, y_train)
         self.train_random_forest(X_train, y_train)
@@ -183,5 +183,5 @@ if __name__ == "__main__":
         target_encoder=engineer.label_encoders["Credit_Score"],
         feature_engineer=engineer,
     )
-    results = trainer.train_all(X_train, y_train, X_test, y_test)
+    results = trainer.train_all(X_train, y_train, X_test, y_test, use_smote=False)
     print(results.to_string(index=False))

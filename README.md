@@ -10,7 +10,7 @@ I used the Credit Score Classification dataset from Kaggle. The training file ha
 - Cleaned numeric columns that contained strings, underscores, or invalid values.
 - Created financial and behavioural features such as debt-to-income ratio, savings rate, EMI-to-salary ratio, and payment delay rate.
 - Compared Logistic Regression, Random Forest, XGBoost, LightGBM, and a Stacking Ensemble.
-- Used SMOTE-ENN to handle class imbalance.
+- Kept SMOTE-ENN as an optional imbalance-handling step, but the default training run uses class weights for a simpler and faster baseline.
 - Evaluated the models with accuracy, weighted F1-score, classification reports, and confusion matrices.
 
 ## Project structure
@@ -67,10 +67,10 @@ Each model is trained through an imbalanced-learn pipeline containing:
 3. Most-frequent imputation for categorical columns
 4. Ordinal encoding with unknown-category handling
 5. Standard scaling
-6. SMOTE-ENN, when enabled
+6. SMOTE-ENN, when explicitly enabled
 7. The classifier
 
-The same pipeline is used during cross-validation and testing. The saved `best_model.joblib` file contains the model, preprocessing pipeline, target encoder, and feature engineering object together.
+The same pipeline is used during cross-validation and testing. The default run does not use SMOTE-ENN; models that support it use balanced class weights instead. The saved `best_model.joblib` file contains the model, preprocessing pipeline, target encoder, and feature engineering object together.
 
 ## Models
 
@@ -99,19 +99,17 @@ python src/model_evaluation.py
 
 The training script saves the best-model bundle in `models/best_model.joblib` and writes the model comparison to `results/model_comparison.csv`. The evaluation script creates plots and a detailed report in `results/`.
 
-## Current results
+## Results
 
-The checked-in result files were generated before the train-only pipeline refactor. They are kept as a reference, but I would rerun training before using the numbers in a report or resume.
-
-The previous run selected LightGBM as the best model with:
+The latest run used the train-only preprocessing pipeline with the default class-weighted training setup. XGBoost performed best on the held-out test set:
 
 | Model | Accuracy | Weighted F1 |
 |---|---:|---:|
-| LightGBM | 69.89% | 0.7028 |
-| XGBoost | 69.50% | 0.6973 |
-| Stacking Ensemble | 69.13% | 0.6923 |
-| Random Forest | 68.56% | 0.6877 |
-| Logistic Regression | 60.11% | 0.6033 |
+| XGBoost | 76.27% | 0.7629 |
+| Stacking Ensemble | 75.78% | 0.7571 |
+| Random Forest | 73.77% | 0.7415 |
+| LightGBM | 71.87% | 0.7222 |
+| Logistic Regression | 61.66% | 0.6203 |
 
 The class-level results show that the model does not perform equally well on every class, so I included the full classification report instead of relying only on accuracy.
 
