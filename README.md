@@ -1,105 +1,138 @@
-# Credit Score Classification Project
+# Credit Score Classification
 
-The project classifies bank customers' credit scores into three levels: Good, Standard, and Poor.
+This is a machine learning project I built to practice working with messy tabular data. The goal is to predict a customer's credit score as `Good`, `Standard`, or `Poor` from financial information and payment behaviour.
 
-## 📁 Project Structures
+I used the Credit Score Classification dataset from Kaggle. The training file has about 100,000 rows and includes missing values, inconsistent numeric formats, outliers, and imbalanced target classes.
 
-```
+## What I worked on
+
+- Explored the data and checked class distribution, missing values, and important financial variables.
+- Cleaned numeric columns that contained strings, underscores, or invalid values.
+- Created financial and behavioural features such as debt-to-income ratio, savings rate, EMI-to-salary ratio, and payment delay rate.
+- Compared Logistic Regression, Random Forest, XGBoost, LightGBM, and a Stacking Ensemble.
+- Used SMOTE-ENN to handle class imbalance.
+- Evaluated the models with accuracy, weighted F1-score, classification reports, and confusion matrices.
+
+## Project structure
+
+```text
 credit-score-classification/
-├── data/                   # collect data (train.csv, test.csv)
-├── notebooks/              # Jupyter notebooks for EDA and experimentation
-├── src/                    # Main source code
+├── data/                    # Local Kaggle data files (not committed)
+├── models/                  # Saved best-model bundle (not committed)
+├── notebooks/
+│   └── eda_script.py        # Exploratory data analysis
+├── src/
 │   ├── data_preprocessing.py
 │   ├── feature_engineering.py
 │   ├── model_training.py
 │   └── model_evaluation.py
-├── models/                 
-├── results/                
-├── requirements.txt        # Python packages
-├── README.md              
-└── .gitignore            
+├── results/                 # Reports, plots, and model comparison results
+├── tests/
+│   └── test_credit_pipeline.py
+├── requirements.txt
+└── README.md
 ```
 
-## 🚀 Let's Start !
+The dataset and model files are ignored by Git because they are large. To run the project, download the data separately and place `train.csv` and `test.csv` in `data/`.
 
-### 1. install dependencies
+## How the pipeline works
+
+### 1. Data cleaning
+
+`src/data_preprocessing.py` performs deterministic cleaning first. It converts numeric columns, parses `Credit_History_Age`, cleans payment-related fields, and marks impossible ages as missing.
+
+Missing-value imputation and outlier clipping are not done at this stage anymore. They are learned only from the training split later, which avoids using information from the test set.
+
+### 2. Feature engineering
+
+`src/feature_engineering.py` creates 12 domain-based features, including:
+
+- `Debt_to_Income_Ratio`
+- `Credit_Utilization`
+- `Monthly_Savings`
+- `Savings_Rate`
+- `Credit_per_Card`
+- `Delay_Rate`
+- `Avg_Delay_Days`
+- `EMI_to_Salary`
+
+The payment behaviour field is also split into `Spending_Pattern` and `Payment_Size`. The categorical values are encoded with an `OrdinalEncoder` inside the training pipeline so unseen categories can be handled during prediction.
+
+### 3. Train-only preprocessing
+
+Each model is trained through an imbalanced-learn pipeline containing:
+
+1. IQR-based outlier clipping learned from `X_train`
+2. Median imputation for numeric columns
+3. Most-frequent imputation for categorical columns
+4. Ordinal encoding with unknown-category handling
+5. Standard scaling
+6. SMOTE-ENN, when enabled
+7. The classifier
+
+The same pipeline is used during cross-validation and testing. The saved `best_model.joblib` file contains the model, preprocessing pipeline, target encoder, and feature engineering object together.
+
+## Models
+
+The project currently compares:
+
+- Logistic Regression as a baseline
+- Random Forest
+- XGBoost
+- LightGBM
+- Stacking Ensemble
+
+This project does not include hyperparameter tuning yet. The model settings are defined directly in `src/model_training.py`.
+
+## Running the project
+
+Run these commands from the project root:
+
 ```bash
 pip install -r requirements.txt
-```
-
-### 2. Load Dataset
-- Go to https://www.kaggle.com/datasets/parisrohan/credit-score-classification
-- Download `train.csv` and `test.csv`
-- Paste in `data/`
-
-### 3. Run
-```bash
-# Data Preprocessing
+python notebooks/eda_script.py
 python src/data_preprocessing.py
-
-# Feature Engineering
 python src/feature_engineering.py
-
-# Model Training
 python src/model_training.py
-
-# Model Evaluation
 python src/model_evaluation.py
 ```
 
-## 📊 Dataset
+The training script saves the best-model bundle in `models/best_model.joblib` and writes the model comparison to `results/model_comparison.csv`. The evaluation script creates plots and a detailed report in `results/`.
 
-- **Row**: ~100,000 records
-- **Features**: 25 columns
-- **Target**: Credit_Score (Good, Standard, Poor)
-- **Problem**: Imbalanced classes, missing values, noisy data
+## Current results
 
-## 🎯 Features Importance
+The checked-in result files were generated before the train-only pipeline refactor. They are kept as a reference, but I would rerun training before using the numbers in a report or resume.
 
-- `Age`: อายุของลูกค้า
-- `Annual_Income`: รายได้ต่อปี
-- `Monthly_Inhand_Salary`: เงินเดือนรับสุทธิต่อเดือน
-- `Num_Bank_Accounts`: จำนวนบัญชีธนาคาร
-- `Num_Credit_Card`: จำนวนบัตรเครดิต
-- `Outstanding_Debt`: หนี้คงค้าง
-- `Credit_History_Age`: อายุของประวัติเครดิต
-- `Payment_Behaviour`: พฤติกรรมการชำระเงิน
+The previous run selected LightGBM as the best model with:
 
-## 🤖 Moodeling
+| Model | Accuracy | Weighted F1 |
+|---|---:|---:|
+| LightGBM | 69.89% | 0.7028 |
+| XGBoost | 69.50% | 0.6973 |
+| Stacking Ensemble | 69.13% | 0.6923 |
+| Random Forest | 68.56% | 0.6877 |
+| Logistic Regression | 60.11% | 0.6033 |
 
-1. **Logistic Regression** (Baseline)
-2. **Random Forest**
-3. **XGBoost**
-4. **LightGBM**
-5. **Stacking Ensemble** (combine)
+The class-level results show that the model does not perform equally well on every class, so I included the full classification report instead of relying only on accuracy.
 
-## 📈 Evaluation
+## Tests
 
-- **Accuracy**
-- **Precision, Recall, F1-Score** 
-- **ROC-AUC Score**
-- **Confusion Matrix**
+The regression tests cover the payment-size parsing, train-only imputation/scaling, and saved model bundle.
 
-## 🔧 Techniques
+```bash
+python -m unittest tests.test_credit_pipeline -v
+```
 
-- **Data Cleaning**: handling missing values, outliers
-- **Feature Engineering**: new features
-- **SMOTE-ENN**: handling imbalanced data
-- **Cross-Validation**: Check Accuracy
-- **Hyperparameter Tuning**: Find the Best value
+## Next steps
 
-## 📝 Result
+- Rerun and compare the models after the pipeline refactor.
+- Add a small prediction script that loads `best_model.joblib` and accepts a new customer record.
+- Add more systematic model tuning and calibration if this is used beyond a learning project.
 
-Results are saved in `results/`:
-- Classification reports
-- Confusion matrices
-- Feature importance plots
-- ROC curves
-
-## 👨‍💻 Author
+## Author
 
 Papimon Konganrk
 
-## 📄 License
+## License
 
 MIT License

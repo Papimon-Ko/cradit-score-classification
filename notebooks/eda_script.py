@@ -5,14 +5,14 @@ import seaborn as sns
 from pathlib import Path
 import warnings
 warnings.filterwarnings('ignore')
-from pathlib import WindowsPath
 
 # ตั้งค่า style
 plt.style.use('seaborn-v0_8-darkgrid')
 sns.set_palette("husl")
 
-# สร้างโฟลเดอร์สำหรับบันทึกกราฟ
-results_path = WindowsPath('results/eda')  
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATA_PATH = PROJECT_ROOT / 'data'
+results_path = PROJECT_ROOT / 'results' / 'eda'
 results_path.mkdir(parents=True, exist_ok=True)
 
 print("="*60)
@@ -21,7 +21,7 @@ print("="*60)
 
 # 1. Load data
 print("\n[1/10] Loading data...")
-df = pd.read_csv(r'..\cradit-score-classification\data\train.csv')
+df = pd.read_csv(DATA_PATH / 'train.csv')
 print(f"✓ Dataset shape: {df.shape}")
 print(f"✓ Columns: {len(df.columns)} features")
 
@@ -319,5 +319,5 @@ summary_stats = df.describe().T
 summary_stats.to_csv(results_path / 'summary_statistics.csv')
 print(f"✓ Summary statistics saved to: {results_path / 'summary_statistics.csv'}")
 
-print("\n📊 To view the plots, check the 'results/eda/' folder!")
-print("\n⚠️  IMPORTANT: Run data_preprocessing.py next to clean the data!")
+print("\n To view the plots, check the 'results/eda/' folder!")
+print("\n  IMPORTANT: Run data_preprocessing.py next to clean the data!")

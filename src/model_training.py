@@ -1,304 +1,187 @@
-"""
-Model Training Module
-Train และ optimize machine learning models
-"""
+"""Train, compare, and save credit-score classification models."""
 
-import pandas as pd
-import numpy as np
-from pathlib import Path
-import joblib
 from datetime import datetime
+from pathlib import Path
 
-from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier, StackingClassifier
-from sklearn.model_selection import cross_val_score, GridSearchCV
-from sklearn.metrics import classification_report, accuracy_score, f1_score
-from xgboost import XGBClassifier
-from lightgbm import LGBMClassifier
+import joblib
+import pandas as pd
 from imblearn.combine import SMOTEENN
+from imblearn.pipeline import Pipeline as ImbPipeline
+from sklearn.ensemble import RandomForestClassifier, StackingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.model_selection import cross_val_score
 
-from feature_engineering import FeatureEngineer
+try:
+    from .feature_engineering import FeatureEngineer
+except ImportError:
+    from feature_engineering import FeatureEngineer
+
+try:
+    from xgboost import XGBClassifier
+except ImportError:
+    XGBClassifier = None
+
+try:
+    from lightgbm import LGBMClassifier
+except ImportError:
+    LGBMClassifier = None
 
 
 class ModelTrainer:
-    def __init__(self):
+    def __init__(self, target_encoder=None, feature_engineer=None, models_path="models", results_path="results"):
         self.models = {}
         self.best_model = None
-        self.models_path = Path("models")
-        self.results_path = Path("results")
-        
-        # สร้างโฟลเดอร์ถ้ายังไม่มี
-        self.models_path.mkdir(exist_ok=True)
-        self.results_path.mkdir(exist_ok=True)
-    
-    def handle_imbalance(self, X_train, y_train):
-        """
-        จัดการ imbalanced data ด้วย SMOTE-ENN
-        """
-        print("\nHandling imbalanced data with SMOTE-ENN...")
-        print(f"Before: {pd.Series(y_train).value_counts().to_dict()}")
-        
-        smote_enn = SMOTEENN(random_state=42)
-        X_resampled, y_resampled = smote_enn.fit_resample(X_train, y_train)
-        
-        print(f"After: {pd.Series(y_resampled).value_counts().to_dict()}")
-        print(f"✓ Resampling completed")
-        
-        return X_resampled, y_resampled
-    
-    def train_logistic_regression(self, X_train, y_train):
-        """
-        Train Logistic Regression (Baseline)
-        """
-        print("\n" + "-"*50)
-        print("Training Logistic Regression...")
-        print("-"*50)
-        
-        model = LogisticRegression(
-            max_iter=1000,
-            random_state=42,
-            class_weight='balanced',
-            n_jobs=-1
+        self.target_encoder = target_encoder
+        self.feature_engineer = feature_engineer
+        self.models_path = Path(models_path)
+        self.results_path = Path(results_path)
+        self.models_path.mkdir(parents=True, exist_ok=True)
+        self.results_path.mkdir(parents=True, exist_ok=True)
+        self.use_smote = True
+
+    @staticmethod
+    def _require_dependency(model_class, package_name):
+        if model_class is None:
+            raise ImportError(
+                f"{package_name} is not installed. Run: pip install -r requirements.txt"
+            )
+
+    def _build_pipeline(self, estimator, X_train):
+        steps = [("preprocessing", FeatureEngineer.create_preprocessing_pipeline(X_train))]
+        if self.use_smote:
+            steps.append(("sampling", SMOTEENN(random_state=42)))
+        steps.append(("model", estimator))
+        return ImbPipeline(steps)
+
+    def _train(self, name, estimator, X_train, y_train):
+        print(f"Training {name}...")
+        pipeline = self._build_pipeline(estimator, X_train)
+        cv_scores = cross_val_score(
+            pipeline, X_train, y_train, cv=5, scoring="f1_weighted", n_jobs=-1
         )
-        
-        model.fit(X_train, y_train)
-        
-        # Cross-validation
-        cv_scores = cross_val_score(model, X_train, y_train, cv=5, 
-                                   scoring='f1_weighted', n_jobs=-1)
-        
-        print(f"✓ CV F1 Score: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
-        
-        self.models['LogisticRegression'] = model
-        return model
-    
+        pipeline.fit(X_train, y_train)
+        print(f"{name} CV weighted F1: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
+        self.models[name] = pipeline
+        return pipeline
+
+    def train_logistic_regression(self, X_train, y_train):
+        estimator = LogisticRegression(max_iter=1000, random_state=42, class_weight="balanced")
+        return self._train("LogisticRegression", estimator, X_train, y_train)
+
     def train_random_forest(self, X_train, y_train):
-        """
-        Train Random Forest
-        """
-        print("\n" + "-"*50)
-        print("Training Random Forest...")
-        print("-"*50)
-        
-        model = RandomForestClassifier(
+        estimator = RandomForestClassifier(
             n_estimators=200,
             max_depth=20,
             min_samples_split=5,
             min_samples_leaf=2,
             random_state=42,
-            class_weight='balanced',
-            n_jobs=-1
+            class_weight="balanced",
+            n_jobs=-1,
         )
-        
-        model.fit(X_train, y_train)
-        
-        cv_scores = cross_val_score(model, X_train, y_train, cv=5,
-                                   scoring='f1_weighted', n_jobs=-1)
-        
-        print(f"✓ CV F1 Score: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
-        
-        self.models['RandomForest'] = model
-        return model
-    
+        return self._train("RandomForest", estimator, X_train, y_train)
+
     def train_xgboost(self, X_train, y_train):
-        """
-        Train XGBoost
-        """
-        print("\n" + "-"*50)
-        print("Training XGBoost...")
-        print("-"*50)
-        
-        # คำนวณ scale_pos_weight สำหรับแต่ละ class
-        class_counts = pd.Series(y_train).value_counts()
-        
-        model = XGBClassifier(
+        self._require_dependency(XGBClassifier, "xgboost")
+        estimator = XGBClassifier(
             n_estimators=200,
             max_depth=8,
             learning_rate=0.1,
             subsample=0.8,
             colsample_bytree=0.8,
             random_state=42,
-            tree_method='hist',
-            n_jobs=-1
+            tree_method="hist",
+            n_jobs=-1,
         )
-        
-        model.fit(X_train, y_train)
-        
-        cv_scores = cross_val_score(model, X_train, y_train, cv=5,
-                                   scoring='f1_weighted', n_jobs=-1)
-        
-        print(f"✓ CV F1 Score: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
-        
-        self.models['XGBoost'] = model
-        return model
-    
+        return self._train("XGBoost", estimator, X_train, y_train)
+
     def train_lightgbm(self, X_train, y_train):
-        """
-        Train LightGBM
-        """
-        print("\n" + "-"*50)
-        print("Training LightGBM...")
-        print("-"*50)
-        
-        model = LGBMClassifier(
+        self._require_dependency(LGBMClassifier, "lightgbm")
+        estimator = LGBMClassifier(
             n_estimators=200,
             max_depth=8,
             learning_rate=0.1,
             num_leaves=31,
             random_state=42,
-            class_weight='balanced',
+            class_weight="balanced",
             n_jobs=-1,
-            verbose=-1
+            verbose=-1,
         )
-        
-        model.fit(X_train, y_train)
-        
-        cv_scores = cross_val_score(model, X_train, y_train, cv=5,
-                                   scoring='f1_weighted', n_jobs=-1)
-        
-        print(f"✓ CV F1 Score: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
-        
-        self.models['LightGBM'] = model
-        return model
-    
+        return self._train("LightGBM", estimator, X_train, y_train)
+
     def train_stacking_ensemble(self, X_train, y_train):
-        """
-        Train Stacking Ensemble
-        รวมโมเดลทั้งหมดเข้าด้วยกัน
-        """
-        print("\n" + "-"*50)
-        print("Training Stacking Ensemble...")
-        print("-"*50)
-        
-        # Base learners
+        self._require_dependency(XGBClassifier, "xgboost")
+        self._require_dependency(LGBMClassifier, "lightgbm")
         estimators = [
-            ('rf', RandomForestClassifier(n_estimators=100, max_depth=15, 
-                                        random_state=42, n_jobs=-1)),
-            ('xgb', XGBClassifier(n_estimators=100, max_depth=6, 
-                                random_state=42, n_jobs=-1)),
-            ('lgbm', LGBMClassifier(n_estimators=100, max_depth=6,
-                                  random_state=42, n_jobs=-1, verbose=-1))
+            ("rf", RandomForestClassifier(n_estimators=100, max_depth=15, random_state=42, n_jobs=-1)),
+            ("xgb", XGBClassifier(n_estimators=100, max_depth=6, random_state=42, n_jobs=-1)),
+            ("lgbm", LGBMClassifier(n_estimators=100, max_depth=6, random_state=42, n_jobs=-1, verbose=-1)),
         ]
-        
-        # Meta learner
-        model = StackingClassifier(
+        estimator = StackingClassifier(
             estimators=estimators,
             final_estimator=LogisticRegression(max_iter=1000),
             cv=5,
-            n_jobs=-1
+            n_jobs=-1,
         )
-        
-        model.fit(X_train, y_train)
-        
-        cv_scores = cross_val_score(model, X_train, y_train, cv=5,
-                                   scoring='f1_weighted', n_jobs=-1)
-        
-        print(f"✓ CV F1 Score: {cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
-        
-        self.models['StackingEnsemble'] = model
-        return model
-    
-    def evaluate_all_models(self, X_test, y_test):
-        """
-        ประเมินผลโมเดลทั้งหมด
-        """
-        print("\n" + "="*50)
-        print("Evaluating All Models...")
-        print("="*50 + "\n")
-        
-        results = []
-        
+        return self._train("StackingEnsemble", estimator, X_train, y_train)
+
+    def evaluate_models(self, X_test, y_test):
+        rows = []
         for name, model in self.models.items():
-            y_pred = model.predict(X_test)
-            
-            accuracy = accuracy_score(y_test, y_pred)
-            f1 = f1_score(y_test, y_pred, average='weighted')
-            
-            results.append({
-                'Model': name,
-                'Accuracy': accuracy,
-                'F1_Score': f1
-            })
-            
-            print(f"{name}:")
-            print(f"  Accuracy: {accuracy:.4f}")
-            print(f"  F1 Score: {f1:.4f}")
-            print()
-        
-        results_df = pd.DataFrame(results).sort_values('F1_Score', ascending=False)
-        
-        # เลือก best model
-        best_model_name = results_df.iloc[0]['Model']
-        self.best_model = self.models[best_model_name]
-        
-        print(f"✓ Best Model: {best_model_name}")
-        print(f"  F1 Score: {results_df.iloc[0]['F1_Score']:.4f}")
-        
-        return results_df
-    
+            predictions = model.predict(X_test)
+            rows.append(
+                {
+                    "Model": name,
+                    "Accuracy": accuracy_score(y_test, predictions),
+                    "F1_Score": f1_score(y_test, predictions, average="weighted"),
+                }
+            )
+
+        results = pd.DataFrame(rows).sort_values("F1_Score", ascending=False)
+        self.best_model = self.models[results.iloc[0]["Model"]]
+        return results
+
     def save_models(self):
-        """
-        บันทึกโมเดลทั้งหมด
-        """
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
-        for name, model in self.models.items():
-            filename = f"{name}_{timestamp}.joblib"
-            filepath = self.models_path / filename
-            joblib.dump(model, filepath)
-            print(f"✓ Saved {name} to {filepath}")
-        
-        # บันทึก best model แยก
-        best_model_path = self.models_path / "best_model.joblib"
-        joblib.dump(self.best_model, best_model_path)
-        print(f"\n✓ Saved best model to {best_model_path}")
-    
+        """Save only the selected model and everything needed to use it later."""
+        if self.best_model is None:
+            raise RuntimeError("Call evaluate_models before saving the best model.")
+
+        preprocessing = self.best_model.named_steps["preprocessing"]
+        bundle = {
+            "model": self.best_model,
+            "preprocessing_pipeline": preprocessing,
+            "target_encoder": self.target_encoder,
+            "feature_engineer": self.feature_engineer,
+        }
+        path = self.models_path / "best_model.joblib"
+        joblib.dump(bundle, path)
+        print(f"Saved best model to {path}")
+
+    @staticmethod
+    def load_model_bundle(filename="models/best_model.joblib"):
+        return joblib.load(filename)
+
     def train_all(self, X_train, y_train, X_test, y_test, use_smote=True):
-        """
-        Train โมเดลทั้งหมด
-        """
-        print("\n" + "="*50)
-        print("Starting Model Training...")
-        print("="*50)
-        
-        # จัดการ imbalanced data
-        if use_smote:
-            X_train, y_train = self.handle_imbalance(X_train, y_train)
-        
-        # Train แต่ละโมเดล
+        self.use_smote = use_smote
         self.train_logistic_regression(X_train, y_train)
         self.train_random_forest(X_train, y_train)
         self.train_xgboost(X_train, y_train)
         self.train_lightgbm(X_train, y_train)
         self.train_stacking_ensemble(X_train, y_train)
-        
-        # ประเมินผล
-        results = self.evaluate_all_models(X_test, y_test)
-        
-        # บันทึกโมเดล
+
+        results = self.evaluate_models(X_test, y_test)
+        results.to_csv(self.results_path / "model_comparison.csv", index=False)
         self.save_models()
-        
-        # บันทึกผลลัพธ์
-        results_file = self.results_path / "model_comparison.csv"
-        results.to_csv(results_file, index=False)
-        print(f"\n✓ Saved results to {results_file}")
-        
         return results
 
 
 if __name__ == "__main__":
-    # โหลดข้อมูล
     engineer = FeatureEngineer()
-    df = engineer.load_cleaned_data("train_cleaned.csv")
-    df_engineered = engineer.engineer_features(df)
-    X_train, X_test, y_train, y_test = engineer.prepare_data(df_engineered)
-    
-    # Train models
-    trainer = ModelTrainer()
-    results = trainer.train_all(X_train, y_train, X_test, y_test, use_smote=True)
-    
-    print("\n" + "="*50)
-    print("Training Completed!")
-    print("="*50)
-    print("\nModel Comparison:")
+    data = engineer.engineer_features(engineer.load_cleaned_data())
+    X_train, X_test, y_train, y_test = engineer.prepare_data(data)
+    trainer = ModelTrainer(
+        target_encoder=engineer.label_encoders["Credit_Score"],
+        feature_engineer=engineer,
+    )
+    results = trainer.train_all(X_train, y_train, X_test, y_test)
     print(results.to_string(index=False))
